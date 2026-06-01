@@ -1,27 +1,15 @@
 services:
-  backend:
-    build: ./backend
-    container_name: ai-interview-backend
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ai-interview-app
+    ports:
+      - "3100:3100"
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads
     environment:
-      - DATABASE_URL=sqlite+aiosqlite:///./data/interview.db
-    networks:
-      - ai-interview
+      - DATABASE_URL=sqlite+aiosqlite:////app/data/interview.db
+      - FRONTEND_DIST_DIR=/app/frontend/dist
     restart: unless-stopped
-
-  frontend:
-    build: ./frontend
-    container_name: ai-interview-frontend
-    ports:
-      - "3100:80"
-    depends_on:
-      - backend
-    networks:
-      - ai-interview
-    restart: unless-stopped
-
-networks:
-  ai-interview:
-    driver: bridge

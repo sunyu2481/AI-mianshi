@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 AI 面试助手是一个全栈结构化面试练习应用：`frontend/` 是 Vue 3 + Vite + TypeScript + Element Plus 前端，`backend/` 是 FastAPI + SQLAlchemy async + SQLite 后端。后端统一在 `/api/v1` 下暴露题库、套卷、作答、历史、模型配置、提示词、语音转写和导入接口。
 
-本地开发通常前后端分开启动；Docker 部署时前端 Nginx 托管静态资源并把 `/api` 代理到后端；Windows EXE 打包通过 `launcher.py` 启动内置 Uvicorn 服务并打开浏览器。
+本地开发通常前后端分开启动；Docker 部署使用单容器镜像，构建时先生成 `frontend/dist`，再由 FastAPI/Gunicorn 同时托管前端页面和 `/api/v1` 接口；Windows EXE 打包通过 `launcher.py` 启动内置 Uvicorn 服务并打开浏览器。
 
 ## 常用命令
 
@@ -49,7 +49,7 @@ docker compose ps
 docker compose down
 ```
 
-Docker 部署时前端宿主机端口是 `3100`，后端数据卷映射为 `./data:/app/data`，上传目录映射为 `./uploads:/app/uploads`。
+Docker 部署时只有一个 `app` 容器，宿主机端口映射为 `3100:3100`，数据卷映射为 `./data:/app/data`，上传目录映射为 `./uploads:/app/uploads`。
 
 ### Windows EXE 打包
 
@@ -102,12 +102,12 @@ Docker 部署时前端宿主机端口是 `3100`，后端数据卷映射为 `./da
 
 ### 部署与打包入口
 
-`frontend/nginx.conf` 为 Docker 前端容器提供 SPA fallback、静态资源缓存、`/api` 反向代理，并对分析 SSE 路径关闭代理缓冲。`docker-compose.yml` 只暴露前端 `3100:80`，后端仅在 compose 网络内被前端代理访问。
+`backend/Dockerfile` 是默认 Docker 部署入口，使用多阶段构建：Node 阶段执行 `npm exec vite build` 生成 `frontend/dist`，Python 阶段复制到 `/app/frontend/dist`，并通过 `FRONTEND_DIST_DIR` 交给 FastAPI 的 SPA fallback 托管。`docker-compose.yml` 只启动一个 `app` 服务并暴露 `3100:3100`；`frontend/nginx.conf` 和 `frontend/Dockerfile` 仅用于独立前端镜像场景，默认 Compose 不使用。
 
 `launcher.py` 是 EXE/本地桌面启动器入口：父进程从默认端口 `3100` 开始寻找可用端口，启动子进程运行 Uvicorn `app.main:app`，等待 `/health` 成功后打开浏览器。`AIInterviewAssistant.spec` 以 `launcher.py` 为 PyInstaller 入口，并在 `frontend/dist` 存在时将其打入包内的 `frontend_dist`。
 
 ## 配置文件
 
-后端配置示例在根目录 `.env.example`，运行后端时通常复制为 `backend/.env`。常用变量包括 `DATABASE_URL`、`CORS_ORIGINS` 和 `DEBUG`。
+后端配置示例在根目录 `.env.example`，本地运行后端时通常复制为 `backend/.env`；Docker 部署时由 `docker-compose.yml` 注入 `DATABASE_URL` 和 `FRONTEND_DIST_DIR`。常用变量包括 `DATABASE_URL`、`FRONTEND_DIST_DIR`、`CORS_ORIGINS` 和 `DEBUG`。
 
 前端配置示例在 `frontend/.env.example`。开发环境通常不需要设置 `VITE_API_BASE_URL`，因为 Vite 已代理 `/api`；当部署为跨域 API 地址时再设置完整的 `/api/v1` base URL。

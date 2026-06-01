@@ -58,6 +58,8 @@
 - 套题练习历史
 - 分数趋势图
 - 查看单次练习详情
+- 支持单条删除和批量删除历史记录
+- 题目详情中可直接重新练习
 - 选中多条记录后进行 AI 综合分析
 
 ### 系统设置
@@ -107,13 +109,14 @@ ai面试助手/
 │   ├── app/
 │   ├── data/              # 本地手动部署时的 SQLite 数据
 │   ├── uploads/           # 本地手动部署时的上传目录
-│   ├── Dockerfile
+│   ├── Dockerfile         # 默认 Docker 单容器镜像入口
 │   └── requirements.txt
 ├── frontend/              # Vue 3 前端
 │   ├── src/
-│   ├── nginx.conf
-│   ├── Dockerfile
+│   ├── nginx.conf         # 独立前端镜像配置，默认 Docker Compose 不使用
+│   ├── Dockerfile         # 独立前端镜像配置，默认 Docker Compose 不使用
 │   └── package.json
+├── .dockerignore
 ├── data/                  # Docker 部署时映射出来的 SQLite 数据目录
 ├── uploads/               # Docker 部署时映射出来的上传目录
 ├── .env.example           # 后端环境变量示例
@@ -246,7 +249,7 @@ npm run build
 
 ## 方式二：Docker 部署
 
-本方式适合本机快速体验或服务器一键部署。
+本方式适合本机快速体验或服务器一键部署。默认 Docker Compose 使用单容器部署：镜像构建时先生成前端 `frontend/dist`，再复制到后端镜像中，由 FastAPI 同时提供前端页面和 `/api/v1` 接口。
 
 ### 1. 环境要求
 
@@ -268,9 +271,10 @@ docker compose up -d --build
 
 说明：
 
-- 前端容器内部使用 Nginx
-- Nginx 会把 `/api` 自动代理到后端容器
-- 流式分析接口已经在 `frontend/nginx.conf` 中做了 SSE 相关反向代理设置
+- Docker Compose 只启动一个 `app` 容器
+- 容器内 Gunicorn/Uvicorn 监听 `3100` 端口
+- 前端页面和 `/api/v1` 接口同源提供，不再需要容器内 Nginx 或跨容器反向代理
+- 单题和套卷的流式分析接口直接由 FastAPI 提供
 
 ### 3. 数据持久化
 
@@ -317,20 +321,20 @@ docker compose ps
 
 ### 5. 修改端口
 
-当前 `docker-compose.yml` 中前端默认暴露的是宿主机 `3100` 端口：
+当前 `docker-compose.yml` 中默认暴露的是宿主机 `3100` 端口：
 
 ```yaml
-frontend:
+app:
   ports:
-    - "3100:80"
+    - "3100:3100"
 ```
 
 如果你要改成 `8080`，修改为：
 
 ```yaml
-frontend:
+app:
   ports:
-    - "8080:80"
+    - "8080:3100"
 ```
 
 然后重新启动：
@@ -444,13 +448,14 @@ Groq 提供 OpenAI 兼容接口，可以直接接入本项目的模型配置页�
 
 ### 后端配置
 
-后端读取 `backend/.env`。
+本地手动运行后端时，后端读取 `backend/.env`。Docker 部署时，`docker-compose.yml` 会直接注入容器所需的 `DATABASE_URL` 和 `FRONTEND_DIST_DIR`。
 
 常用变量：
 
 | 变量名 | 说明 | 默认值 |
 | --- | --- | --- |
-| `DATABASE_URL` | 数据库连接串 | `sqlite+aiosqlite:///./data/interview.db` |
+| `DATABASE_URL` | 数据库连接串 | 本地默认 `sqlite+aiosqlite:///./data/interview.db`；Docker 默认 `/app/data/interview.db` |
+| `FRONTEND_DIST_DIR` | 前端构建产物目录 | 本地默认 `frontend/dist`；Docker 默认 `/app/frontend/dist` |
 | `CORS_ORIGINS` | CORS 来源 | `*` |
 | `DEBUG` | 是否开启调试模式 | `True` / 示例文件中为 `False` |
 
