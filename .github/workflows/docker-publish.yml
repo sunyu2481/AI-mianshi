@@ -1,4 +1,4 @@
-name: Publish Docker images
+name: Publish Docker image
 
 on:
   push:
@@ -17,16 +17,8 @@ env:
 
 jobs:
   build-and-push:
-    name: Build and push ${{ matrix.image }}
+    name: Build and push ai-mianshi
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: ai-mianshi-backend
-            context: ./backend
-          - image: ai-mianshi-frontend
-            context: ./frontend
 
     steps:
       - name: Checkout repository
@@ -47,7 +39,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ steps.image_namespace.outputs.namespace }}/${{ matrix.image }}
+          images: ${{ env.REGISTRY }}/${{ steps.image_namespace.outputs.namespace }}/ai-mianshi
           tags: |
             type=ref,event=branch
             type=ref,event=tag
@@ -63,10 +55,11 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
-          context: ${{ matrix.context }}
+          context: .
+          file: backend/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          cache-from: type=gha,scope=ai-mianshi
+          cache-to: type=gha,mode=max,scope=ai-mianshi
