@@ -3,7 +3,7 @@
     <h2 class="page-title">历史记录</h2>
 
     <div class="page-card">
-      <el-radio-group v-model="activeTab" @change="loadHistory">
+      <el-radio-group v-model="activeTab" @change="handleTabChange">
         <el-radio-button label="single">单题练习</el-radio-button>
         <el-radio-button label="paper">套卷练习</el-radio-button>
       </el-radio-group>
@@ -17,14 +17,24 @@
     <div class="page-card">
       <div class="history-header">
         <h3>练习记录</h3>
-        <el-button
-          v-if="selectedIds.length > 0"
-          type="primary"
-          @click="analyzeSelected"
-          :loading="analyzing"
-        >
-          AI 综合分析 ({{ selectedIds.length }})
-        </el-button>
+        <div v-if="selectedIds.length > 0" class="history-actions">
+          <el-button
+            type="primary"
+            @click="analyzeSelected"
+            :loading="analyzing"
+            :disabled="deleting"
+          >
+            AI 综合分析 ({{ selectedIds.length }})
+          </el-button>
+          <el-button
+            type="danger"
+            plain
+            @click="deleteSelected"
+            :loading="deleting"
+          >
+            删除选中 ({{ selectedIds.length }})
+          </el-button>
+        </div>
       </div>
 
       <el-skeleton v-if="loading" :rows="5" animated />
@@ -48,8 +58,19 @@
                       <span>用时: {{ formatDuration(record.duration_seconds) }}</span>
                     </div>
                   </div>
-                  <div class="record-score" :class="getScoreClass(record.analysis?.score)">
-                    {{ record.analysis?.score ?? '-' }}
+                  <div class="record-side">
+                    <div class="record-score" :class="getScoreClass(record.analysis?.score)">
+                      {{ record.analysis?.score ?? '-' }}
+                    </div>
+                    <el-button
+                      text
+                      type="danger"
+                      size="small"
+                      :disabled="deleting"
+                      @click.stop="deleteSingleRecord(record)"
+                    >
+                      删除
+                    </el-button>
                   </div>
                 </div>
               </div>
@@ -74,8 +95,19 @@
                     </div>
                     <div class="paper-preview">{{ formatPaperPreview(record) }}</div>
                   </div>
-                  <div class="record-score" :class="getScoreClass(record.analysis_score)">
-                    {{ record.analysis_score ?? '-' }}
+                  <div class="record-side">
+                    <div class="record-score" :class="getScoreClass(record.analysis_score)">
+                      {{ record.analysis_score ?? '-' }}
+                    </div>
+                    <el-button
+                      text
+                      type="danger"
+                      size="small"
+                      :disabled="deleting"
+                      @click.stop="deletePaperRecord(record)"
+                    >
+                      删除
+                    </el-button>
                   </div>
                 </div>
               </div>
@@ -165,6 +197,10 @@
           <p>该套题暂无整体 AI 分析。</p>
         </div>
       </template>
+      <template #footer>
+        <el-button @click="showDetailDialog = false">关闭</el-button>
+        <el-button type="primary" @click="restartPracticeFromDetail">重新练习</el-button>
+      </template>
     </el-dialog>
 
     <el-dialog v-model="showAnalysisDialog" title="AI 综合分析" width="90%" style="max-width: 800px">
@@ -176,12 +212,16 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import { historyApi, answerApi, type AnswerWithAnalysis, type PaperSessionHistoryRecord } from '@/api/answers'
 
+const router = useRouter()
 const activeTab = ref<'single' | 'paper'>('single')
 const loading = ref(false)
 const analyzing = ref(false)
+const deleting = ref(false)
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
@@ -200,6 +240,11 @@ let chartInstance: echarts.ECharts | null = null
 const isHistoryEmpty = computed(() => {
   const source = activeTab.value === 'single' ? singleHistoryData.value : paperHistoryData.value
   return Object.keys(source).length === 0
+})
+
+const currentHistoryCount = computed(() => {
+  const source = activeTab.value === 'single' ? singleHistoryData.value : paperHistoryData.value
+  return Object.values(source).reduce((count, records) => count + records.length, 0)
 })
 
 function truncate(text: string | undefined, length: number): string {
@@ -338,6 +383,144 @@ function viewPaperRecord(record: PaperSessionHistoryRecord) {
   showDetailDialog.value = true
 }
 
+function handleTabChange() {
+  currentPage.value = 1
+  loadHistory()
+}
+
+async function reloadAfterDelete(deletedCount: number) {
+  const shouldMoveToPreviousPage = currentPage.value > 1 && deletedCount >= currentHistoryCount.value
+  selectedIds.value = []
+  selectedSingleRecord.value = null
+  selectedPaperRecord.value = null
+  showDetailDialog.value = false
+
+  if (shouldMoveToPreviousPage) {
+    currentPage.value -= 1
+  }
+
+  await loadHistory()
+}
+
+async function deleteSingleRecord(record: AnswerWithAnalysis) {
+  try {
+    await ElMessageBox.confirm('确定删除这条练习记录吗？删除后不可恢复。', '删除确认', {
+      confirmButtonText: '确定删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+
+    deleting.value = true
+    await historyApi.deleteSingle(record.id)
+    ElMessage.success('删除成功')
+    await reloadAfterDelete(1)
+  } catch (e) {
+    if (e === 'cancel' || e === 'close') return
+    console.error('删除历史记录失败', e)
+  } finally {
+    deleting.value = false
+  }
+}
+
+async function deletePaperRecord(record: PaperSessionHistoryRecord) {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除「${record.paper_title}」这条套卷练习记录吗？删除后不可恢复。`,
+      '删除确认',
+      {
+        confirmButtonText: '确定删除',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+
+    deleting.value = true
+    await historyApi.deletePaper(record.paper_session_id)
+    ElMessage.success('删除成功')
+    await reloadAfterDelete(1)
+  } catch (e) {
+    if (e === 'cancel' || e === 'close') return
+    console.error('删除套卷历史失败', e)
+  } finally {
+    deleting.value = false
+  }
+}
+
+async function deleteSelected() {
+  if (selectedIds.value.length === 0) return
+
+  const selectedCount = selectedIds.value.length
+  const message = activeTab.value === 'single'
+    ? `确定删除选中的 ${selectedCount} 条单题练习记录吗？删除后不可恢复。`
+    : `确定删除选中的 ${selectedCount} 条套卷练习记录吗？将删除每套题下的作答和分析记录，删除后不可恢复。`
+
+  try {
+    await ElMessageBox.confirm(message, '批量删除确认', {
+      confirmButtonText: '确定删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+
+    deleting.value = true
+    if (activeTab.value === 'single') {
+      await historyApi.batchDeleteSingle(selectedIds.value.map(id => Number(id)))
+    } else {
+      await historyApi.batchDeletePaper(selectedIds.value)
+    }
+
+    ElMessage.success('删除成功')
+    await reloadAfterDelete(selectedCount)
+  } catch (e) {
+    if (e === 'cancel' || e === 'close') return
+    console.error('批量删除历史失败', e)
+  } finally {
+    deleting.value = false
+  }
+}
+
+async function restartPracticeFromDetail() {
+  if (activeTab.value === 'single') {
+    const record = selectedSingleRecord.value
+    if (!record?.question_id) {
+      ElMessage.warning('题目信息缺失，无法重新练习')
+      return
+    }
+
+    showDetailDialog.value = false
+    await router.push({
+      path: '/practice/single',
+      query: { questionId: String(record.question_id) }
+    })
+    return
+  }
+
+  const record = selectedPaperRecord.value
+  const questionIds = record?.answers
+    .map(answer => answer.question_id)
+    .filter((id): id is number => Number.isFinite(id)) ?? []
+
+  if (!record || questionIds.length === 0) {
+    ElMessage.warning('套卷题目信息缺失，无法重新练习')
+    return
+  }
+
+  const query: Record<string, string> = {
+    questionIds: questionIds.join(','),
+    timeLimit: String(record.time_limit_seconds || 900),
+    paperTitle: record.paper_title
+  }
+
+  if (record.paper_id) {
+    query.paperId = String(record.paper_id)
+  }
+
+  showDetailDialog.value = false
+  await router.push({
+    path: '/practice/paper',
+    query
+  })
+}
+
 async function analyzeSelected() {
   if (selectedIds.value.length === 0) return
 
@@ -400,6 +583,11 @@ onUnmounted(() => {
   margin: 0;
 }
 
+.history-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .date-group {
   margin-bottom: 20px;
 }
@@ -455,6 +643,13 @@ onUnmounted(() => {
   margin-top: 8px;
   font-size: 13px;
   color: #606266;
+}
+
+.record-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 .record-score {

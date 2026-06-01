@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
@@ -6,9 +6,76 @@ from ...core.database import get_db
 from ...models.answer import Answer
 from ...models.analysis import AnalysisResult
 from ...models.paper_session import PaperSession
-from ...schemas.answer import AnswerWithAnalysis
+from ...schemas.answer import (
+    AnswerWithAnalysis,
+    HistoryDeleteResponse,
+    HistoryPaperBatchDeleteRequest,
+    HistorySingleBatchDeleteRequest,
+)
 
 router = APIRouter(prefix="/history", tags=["历史记录"])
+
+
+async def _delete_answers(db: AsyncSession, answers: list[Answer]) -> tuple[int, int]:
+    answer_ids = [answer.id for answer in answers]
+    analyses: list[AnalysisResult] = []
+
+    if answer_ids:
+        analysis_result = await db.execute(
+            select(AnalysisResult).where(AnalysisResult.answer_id.in_(answer_ids))
+        )
+        analyses = list(analysis_result.scalars().all())
+
+    for analysis in analyses:
+        await db.delete(analysis)
+
+    for answer in answers:
+        await db.delete(answer)
+
+    return len(answers), len(analyses)
+
+
+def _unique_session_ids(session_ids: list[str]) -> list[str]:
+    return list(dict.fromkeys(session_id.strip() for session_id in session_ids if session_id.strip()))
+
+
+async def _delete_paper_history(
+    db: AsyncSession,
+    paper_session_ids: list[str]
+) -> HistoryDeleteResponse:
+    answer_result = await db.execute(
+        select(Answer).where(
+            Answer.mode == "paper",
+            Answer.paper_session_id.in_(paper_session_ids),
+        )
+    )
+    answers = list(answer_result.scalars().all())
+
+    session_result = await db.execute(
+        select(PaperSession).where(PaperSession.paper_session_id.in_(paper_session_ids))
+    )
+    paper_sessions = list(session_result.scalars().all())
+
+    existing_session_ids = {
+        answer.paper_session_id
+        for answer in answers
+        if answer.paper_session_id
+    } | {
+        session.paper_session_id
+        for session in paper_sessions
+    }
+
+    deleted_answer_count, deleted_analysis_count = await _delete_answers(db, answers)
+
+    for paper_session in paper_sessions:
+        await db.delete(paper_session)
+
+    return HistoryDeleteResponse(
+        deleted_count=len(existing_session_ids),
+        deleted_answer_count=deleted_answer_count,
+        deleted_session_count=len(paper_sessions),
+        deleted_analysis_count=deleted_analysis_count,
+    )
 
 
 @router.get("/single")
@@ -52,6 +119,54 @@ async def get_single_history(
         "page": page,
         "page_size": page_size
     }
+
+
+@router.delete("/single/{answer_id}", response_model=HistoryDeleteResponse)
+async def delete_single_history(
+    answer_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """删除单条单题练习历史。"""
+    result = await db.execute(
+        select(Answer).where(Answer.id == answer_id, Answer.mode == "single")
+    )
+    answer = result.scalar_one_or_none()
+    if not answer:
+        raise HTTPException(status_code=404, detail="历史记录不存在")
+
+    deleted_answer_count, deleted_analysis_count = await _delete_answers(db, [answer])
+    await db.commit()
+
+    return HistoryDeleteResponse(
+        deleted_count=deleted_answer_count,
+        deleted_answer_count=deleted_answer_count,
+        deleted_analysis_count=deleted_analysis_count,
+    )
+
+
+@router.post("/single/batch-delete", response_model=HistoryDeleteResponse)
+async def batch_delete_single_history(
+    data: HistorySingleBatchDeleteRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """批量删除单题练习历史。"""
+    ids = list(dict.fromkeys(data.ids))
+    if not ids:
+        raise HTTPException(status_code=400, detail="请选择要删除的记录")
+
+    result = await db.execute(
+        select(Answer).where(Answer.id.in_(ids), Answer.mode == "single")
+    )
+    answers = list(result.scalars().all())
+
+    deleted_answer_count, deleted_analysis_count = await _delete_answers(db, answers)
+    await db.commit()
+
+    return HistoryDeleteResponse(
+        deleted_count=deleted_answer_count,
+        deleted_answer_count=deleted_answer_count,
+        deleted_analysis_count=deleted_analysis_count,
+    )
 
 
 @router.get("/paper")
@@ -173,6 +288,39 @@ async def get_paper_history(
         "page": page,
         "page_size": page_size
     }
+
+
+@router.delete("/paper/{paper_session_id}", response_model=HistoryDeleteResponse)
+async def delete_paper_history(
+    paper_session_id: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """删除单条套卷练习历史。"""
+    paper_session_ids = _unique_session_ids([paper_session_id])
+    if not paper_session_ids:
+        raise HTTPException(status_code=404, detail="历史记录不存在")
+
+    response = await _delete_paper_history(db, paper_session_ids)
+    if response.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="历史记录不存在")
+
+    await db.commit()
+    return response
+
+
+@router.post("/paper/batch-delete", response_model=HistoryDeleteResponse)
+async def batch_delete_paper_history(
+    data: HistoryPaperBatchDeleteRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """批量删除套卷练习历史。"""
+    paper_session_ids = _unique_session_ids(data.paper_session_ids)
+    if not paper_session_ids:
+        raise HTTPException(status_code=400, detail="请选择要删除的记录")
+
+    response = await _delete_paper_history(db, paper_session_ids)
+    await db.commit()
+    return response
 
 
 @router.get("/trends")

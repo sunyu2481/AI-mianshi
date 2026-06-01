@@ -58,6 +58,22 @@ class HistoryAnalyzeRequest(BaseModel):
     analysis_type: str  # "history_single" | "history_paper"
 
 
+class HistorySingleBatchDeleteRequest(BaseModel):
+    ids: list[int] = Field(default_factory=list)
+
+
+class HistoryPaperBatchDeleteRequest(BaseModel):
+    paper_session_ids: list[str] = Field(default_factory=list)
+
+
+class HistoryDeleteResponse(BaseModel):
+    deleted_count: int
+    deleted_answer_count: int = 0
+    deleted_session_count: int = 0
+    deleted_analysis_count: int = 0
+    message: str = "删除成功"
+
+
 class PaperAnalyzeRequest(BaseModel):
     paper_session_id: str
 

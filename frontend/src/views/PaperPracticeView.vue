@@ -1028,13 +1028,16 @@ onMounted(async () => {
   loadPapers()
   appStore.loadSpeechConfig()
 
-  // 处理从题库进入的情况
+  // 处理从题库或历史记录进入的情况
   const questionIdsParam = route.query.questionIds as string
   const timeLimitParam = route.query.timeLimit as string
+  const paperIdParam = route.query.paperId as string
+  const paperTitleParam = route.query.paperTitle as string
 
   if (questionIdsParam) {
     const ids = questionIdsParam.split(',').map(Number)
     const timeLimit = Number(timeLimitParam) || 900
+    const paperId = Number(paperIdParam)
 
     const results = await Promise.all(
       ids.map(async (id) => {
@@ -1050,7 +1053,8 @@ onMounted(async () => {
 
     if (questions.length > 0) {
       preparePracticeStart(questions, timeLimit, {
-        paperTitle: '题库选题练习'
+        paperId: Number.isFinite(paperId) && paperId > 0 ? paperId : undefined,
+        paperTitle: paperTitleParam || '题库选题练习'
       })
     } else {
       ElMessage.error('题目加载失败')

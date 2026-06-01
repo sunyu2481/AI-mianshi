@@ -56,6 +56,21 @@ export interface PaperSessionHistoryRecord {
   answers: PaperSessionAnswerItem[]
 }
 
+export interface HistoryListResponse<T> {
+  items: Record<string, T[]>
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface HistoryDeleteResponse {
+  deleted_count: number
+  deleted_answer_count: number
+  deleted_session_count: number
+  deleted_analysis_count: number
+  message: string
+}
+
 export const answerApi = {
   create(data: {
     mode: string
@@ -118,11 +133,11 @@ export const answerApi = {
 
 export const historyApi = {
   getSingle(params: { page?: number; page_size?: number }) {
-    return request.get<any, any>('/history/single', { params })
+    return request.get<any, HistoryListResponse<AnswerWithAnalysis>>('/history/single', { params })
   },
 
   getPaper(params: { page?: number; page_size?: number }) {
-    return request.get<any, { items: Record<string, PaperSessionHistoryRecord[]>; total: number; page: number; page_size: number }>('/history/paper', { params })
+    return request.get<any, HistoryListResponse<PaperSessionHistoryRecord>>('/history/paper', { params })
   },
 
   getTrends(mode: string = 'single', days: number = 30) {
@@ -130,5 +145,23 @@ export const historyApi = {
       '/history/trends',
       { params: { mode, days } }
     )
+  },
+
+  deleteSingle(id: number) {
+    return request.delete<any, HistoryDeleteResponse>(`/history/single/${id}`)
+  },
+
+  batchDeleteSingle(ids: number[]) {
+    return request.post<any, HistoryDeleteResponse>('/history/single/batch-delete', { ids })
+  },
+
+  deletePaper(paperSessionId: string) {
+    return request.delete<any, HistoryDeleteResponse>(`/history/paper/${encodeURIComponent(paperSessionId)}`)
+  },
+
+  batchDeletePaper(paperSessionIds: string[]) {
+    return request.post<any, HistoryDeleteResponse>('/history/paper/batch-delete', {
+      paper_session_ids: paperSessionIds
+    })
   }
 }
