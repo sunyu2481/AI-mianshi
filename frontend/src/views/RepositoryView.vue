@@ -62,8 +62,9 @@
             <span class="question-text">{{ truncate(row.content, 80) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="150">
+        <el-table-column label="操作" width="200">
           <template #default="{ row }">
+            <el-button text size="small" type="primary" @click="practiceQuestion(row)">练习</el-button>
             <el-button text size="small" @click="viewQuestion(row)">查看</el-button>
             <el-button text size="small" @click="editQuestion(row)">编辑</el-button>
             <el-button text size="small" type="danger" @click="deleteQuestion(row)">删除</el-button>
@@ -300,6 +301,14 @@ async function loadQuestions() {
   } finally {
     loading.value = false
   }
+}
+
+// 单题练习
+function practiceQuestion(question: Question) {
+  router.push({
+    path: '/practice/single',
+    query: { questionId: question.id.toString() }
+  })
 }
 
 // 查看题目
