@@ -70,10 +70,11 @@ class PromptResponse(BaseModel):
 
 
 class SpeechConfigBase(BaseModel):
-    provider: str  # "web_speech" | "whisper"
+    provider: str  # "web_speech" | "whisper" | "doubao"
     whisper_api_url: Optional[str] = None
     whisper_api_key: Optional[str] = None
     whisper_model: Optional[str] = None
+    doubao_api_key: Optional[str] = None
 
 
 class SpeechConfigUpdate(BaseModel):
@@ -81,6 +82,7 @@ class SpeechConfigUpdate(BaseModel):
     whisper_api_url: Optional[str] = None
     whisper_api_key: Optional[str] = None
     whisper_model: Optional[str] = None
+    doubao_api_key: Optional[str] = None
 
 
 class SpeechConfigResponse(SpeechConfigBase):

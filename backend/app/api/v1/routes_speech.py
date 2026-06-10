@@ -6,6 +6,7 @@ import base64
 from ...core.database import get_db
 from ...models.config import SpeechConfig
 from ...schemas.config import SpeechConfigUpdate
+from ...services import audio_utils, doubao_speech
 
 router = APIRouter(prefix="/speech", tags=["语音配置"])
 
@@ -25,6 +26,7 @@ async def get_speech_config(
             "whisper_api_url": None,
             "whisper_api_key": None,
             "whisper_model": "whisper-1",
+            "doubao_api_key": None,
             "is_active": True
         }
     return {
@@ -33,6 +35,7 @@ async def get_speech_config(
         "whisper_api_url": config.whisper_api_url,
         "whisper_api_key": "***" if config.whisper_api_key else None,  # 脱敏
         "whisper_model": config.whisper_model or "whisper-1",
+        "doubao_api_key": "***" if config.doubao_api_key else None,  # 脱敏
         "is_active": config.is_active
     }
 
@@ -51,7 +54,8 @@ async def update_speech_config(
             provider=data.provider or "web_speech",
             whisper_api_url=data.whisper_api_url,
             whisper_api_key=data.whisper_api_key,
-            whisper_model=data.whisper_model
+            whisper_model=data.whisper_model,
+            doubao_api_key=data.doubao_api_key
         )
         db.add(config)
     else:
@@ -63,6 +67,8 @@ async def update_speech_config(
             config.whisper_api_key = data.whisper_api_key
         if data.whisper_model is not None:
             config.whisper_model = data.whisper_model
+        if data.doubao_api_key is not None and data.doubao_api_key != "***":
+            config.doubao_api_key = data.doubao_api_key
 
     await db.commit()
     await db.refresh(config)
@@ -79,25 +85,31 @@ async def transcribe_audio(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db)
 ):
-    """使用 Whisper API 转写音频"""
+    """转写音频，按 provider 分派到 Whisper 或豆包极速版"""
     # 获取配置
     result = await db.execute(select(SpeechConfig))
     config = result.scalar_one_or_none()
 
-    if not config or config.provider != "whisper":
-        raise HTTPException(status_code=400, detail="Whisper 未配置或未启用")
+    if not config or config.provider not in ("whisper", "doubao"):
+        raise HTTPException(status_code=400, detail="服务端转写未配置或未启用")
 
+    # 读取音频文件（前端 MediaRecorder 产出 webm/opus）
+    audio_content = await file.read()
+
+    if config.provider == "doubao":
+        return await _transcribe_doubao(config, audio_content)
+    return await _transcribe_whisper(config, audio_content, file)
+
+
+async def _transcribe_whisper(config: SpeechConfig, audio_content: bytes, file: UploadFile):
+    """OpenAI Whisper 兼容接口：multipart 上传 webm。"""
     if not config.whisper_api_url or not config.whisper_api_key:
         raise HTTPException(status_code=400, detail="Whisper API URL 或 Key 未配置")
-
-    # 读取音频文件
-    audio_content = await file.read()
 
     # 确定文件格式
     content_type = file.content_type or "audio/webm"
     filename = file.filename or "audio.webm"
 
-    # 调用 Whisper API
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
             # OpenAI Whisper API 格式
@@ -132,5 +144,18 @@ async def transcribe_audio(
 
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="Whisper API 超时")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"转写失败: {str(e)}")
+
+
+async def _transcribe_doubao(config: SpeechConfig, audio_content: bytes):
+    """豆包极速版：webm 转码为 16k 单声道 WAV，base64 内联同步识别。"""
+    if not config.doubao_api_key:
+        raise HTTPException(status_code=400, detail="豆包语音 API Key 未配置")
+
+    # 豆包极速版不接受 webm 容器，先用 ffmpeg 转 WAV
+    wav_bytes = await audio_utils.webm_to_wav(audio_content)
+    transcript = await doubao_speech.transcribe(wav_bytes, config.doubao_api_key)
+    return {"transcript": transcript}

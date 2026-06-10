@@ -85,6 +85,7 @@
           <el-radio-group v-model="speechProvider" @change="saveSpeechConfig">
             <el-radio label="web_speech">浏览器语音识别 (免费)</el-radio>
             <el-radio label="whisper">Whisper API (推荐)</el-radio>
+            <el-radio label="doubao">豆包语音 (国内可用)</el-radio>
           </el-radio-group>
         </el-form-item>
 
@@ -123,6 +124,27 @@
             <el-input v-model="whisperModel" placeholder="whisper-1" />
             <div class="form-tip">
               OpenAI 使用 whisper-1，Groq 使用 whisper-large-v3-turbo 等，请根据服务商填写。
+            </div>
+          </el-form-item>
+          <el-button type="primary" @click="saveSpeechConfig">保存</el-button>
+        </template>
+
+        <template v-if="speechProvider === 'doubao'">
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 15px"
+          >
+            <template #title>
+              豆包大模型语音识别（极速版），在服务器端完成转写，国内网络可直接使用。
+              需在火山引擎控制台开通语音识别服务并创建 API Key。
+            </template>
+          </el-alert>
+          <el-form-item label="API Key">
+            <el-input v-model="doubaoKey" type="password" show-password />
+            <div class="form-tip">
+              火山引擎控制台（新版）创建的单个 API Key，用于 X-Api-Key 鉴权。
             </div>
           </el-form-item>
           <el-button type="primary" @click="saveSpeechConfig">保存</el-button>
@@ -309,6 +331,7 @@ const speechProvider = ref('web_speech')
 const whisperUrl = ref('')
 const whisperKey = ref('')
 const whisperModel = ref('whisper-1')
+const doubaoKey = ref('')
 
 // 导入设置
 const maxImportChars = ref(30000)
@@ -355,6 +378,7 @@ async function loadSpeechConfig() {
     whisperUrl.value = config.whisper_api_url || ''
     whisperKey.value = config.whisper_api_key || ''
     whisperModel.value = config.whisper_model || 'whisper-1'
+    doubaoKey.value = config.doubao_api_key || ''
   } catch (e) {
     console.error('加载语音配置失败', e)
   }
@@ -521,7 +545,8 @@ async function saveSpeechConfig() {
       provider: speechProvider.value,
       whisper_api_url: whisperUrl.value || undefined,
       whisper_api_key: whisperKey.value || undefined,
-      whisper_model: whisperModel.value || undefined
+      whisper_model: whisperModel.value || undefined,
+      doubao_api_key: doubaoKey.value || undefined
     })
     ElMessage.success('保存成功')
     appStore.loadSpeechConfig()

@@ -52,9 +52,10 @@ class SpeechConfig(Base):
     __tablename__ = "speech_configs"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    provider = Column(String(20), nullable=False)  # "web_speech" | "whisper"
+    provider = Column(String(20), nullable=False)  # "web_speech" | "whisper" | "doubao"
     whisper_api_url = Column(String(500), nullable=True)
     whisper_api_key = Column(String(500), nullable=True)
     whisper_model = Column(String(100), nullable=True, default="whisper-1")
+    doubao_api_key = Column(String(500), nullable=True)  # 豆包极速版 X-Api-Key（新版控制台单 key）
     is_active = Column(Boolean, default=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
