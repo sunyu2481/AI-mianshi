@@ -45,6 +45,11 @@ async def init_db():
             await conn.execute(text(
                 "ALTER TABLE speech_configs ADD COLUMN whisper_model VARCHAR(100) DEFAULT 'whisper-1'"
             ))
+        # 为 speech_configs 表添加豆包语音 API Key 列
+        if columns is not None and 'doubao_api_key' not in columns:
+            await conn.execute(text(
+                "ALTER TABLE speech_configs ADD COLUMN doubao_api_key VARCHAR(500)"
+            ))
 
         # 为 model_configs 表添加 LLM 参数列
         mc_columns = await conn.run_sync(lambda c: _get_columns(c, 'model_configs'))

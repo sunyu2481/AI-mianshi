@@ -29,6 +29,7 @@ export interface SpeechConfig {
   whisper_api_url?: string
   whisper_api_key?: string
   whisper_model?: string
+  doubao_api_key?: string
   is_active: boolean
   updated_at: string
 }
@@ -89,6 +90,7 @@ export const speechApi = {
     whisper_api_url?: string
     whisper_api_key?: string
     whisper_model?: string
+    doubao_api_key?: string
   }) {
     return request.put<any, SpeechConfig>('/speech/config', data)
   }
